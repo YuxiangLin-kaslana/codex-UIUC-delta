@@ -1,0 +1,85 @@
+name: Codex Issue Command Bot
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: codex-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  handle-command:
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.event.comment.user.login == github.repository_owner &&
+      startsWith(github.event.comment.body, '/codex ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      COMMENT_BODY: ${{ github.event.comment.body }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+    steps:
+      - name: Validate command and post response
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          command="$(printf '%s\n' "$COMMENT_BODY" | head -n 1 | sed 's/[[:space:]]*$//')"
+
+          case "$command" in
+            "/codex ping")
+              body="$(cat <<EOF
+          PONG ✅
+
+          The GitHub Issue command bot responded automatically.
+
+          - Command: \`/codex ping\`
+          - Authorization: repository owner
+          - Execution: GitHub Actions
+          - Run: [view workflow run]($RUN_URL)
+          EOF
+          )"
+              ;;
+
+            "/codex status")
+              body="$(cat <<EOF
+          Codex Issue command channel is online ✅
+
+          - Mode: automatic GitHub Actions bridge
+          - Allowed sender: repository owner
+          - Supported commands: \`/codex ping\`, \`/codex status\`
+          - External AI or shell tasks: disabled
+          - Run: [view workflow run]($RUN_URL)
+          EOF
+          )"
+              ;;
+
+            *)
+              body="$(cat <<EOF
+          Command rejected ⚠️
+
+          This safety-first test bridge only accepts:
+
+          - \`/codex ping\`
+          - \`/codex status\`
+
+          No repository or external-system action was performed.
+          EOF
+          )"
+              ;;
+          esac
+
+          gh api \
+            --method POST \
+            "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments" \
+            -f body="$body"
